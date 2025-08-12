@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A Delish Affair — Fortnightly Timesheet</title>
+    <meta name="description" content="Fortnightly employee timesheet form for A Delish Affair (Matilda Nepean). Auto-calculates hours and exports CSV."/>
+    <link rel="icon" type="image/png" href="favicon.png">
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      :root{
+        --brand: #751201;
+        --brand-600: #751201;  /* button colour */
+        --brand-700: #cb6d16; /* hover colour */
+        --brand-50:  #fff7ed;
+      }
+      .brand-btn{ background-color: var(--brand-600); color: #fff; }
+      .brand-btn:hover{ background-color: var(--brand-700); }
+      .brand-ring{ outline-color: var(--brand-600); }
+      .brand-chip{ background: var(--brand-50); color: #0f172a; }
+      .brand-border{ border-color: var(--brand-600); }
+    </style>
+  </head>
+  <body class="bg-gray-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useEffect, useMemo, useState } = React;
+      const dayOrder = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+
+      function minutesBetween(t1, t2) {
+        if (!t1 || !t2) return 0;
+        const [h1, m1] = t1.split(":").map(Number);
+        const [h2, m2] = t2.split(":").map(Number);
+        const d1 = h1 * 60 + m1;
+        const d2 = h2 * 60 + m2;
+        return d2 >= d1 ? d2 - d1 : d2 + 24 * 60 - d1;
+      }
+      function getFortnightDates(weekEndingISO) {
+        if (!weekEndingISO) return Array(14).fill("");
+        const end = new Date(weekEndingISO + "T00:00:00");
+        return [...Array(14)].map((_, i) => {
+          const d = new Date(end);
+          d.setDate(end.getDate() - (13 - i));
+          return d.toISOString().slice(0,10);
+        });
+      }
+      function classNames(...a) { return a.filter(Boolean).join(" "); }
+
+      function App() {
+        const [name, setName] = useState("");
+        const [site, setSite] = useState("");
+        const [weekEnding, setWeekEnding] = useState("");
+        const [leaveHours, setLeaveHours] = useState("");
+        const [employeeSignature, setEmployeeSignature] = useState("");
+        const [supervisorName, setSupervisorName] = useState("");
+        const [ack, setAck] = useState(false);
+        const [rows, setRows] = useState([...Array(14)].map(() => ({day:"",date:"",start:"",breakStart:"",breakEnd:"",end:"",comments:""})));
+
+        useEffect(() => {
+          const dates = getFortnightDates(weekEnding);
+          setRows(prev => prev.map((r,i)=>({...r, date: dates[i]||"", day: dayOrder[i%7]})));
+        }, [weekEnding]);
+
+        function setCell(i, key, value) { setRows(prev => prev.map((r,idx)=> idx===i ? {...r, [key]: value} : r)); }
+
+        const minsPerRow = useMemo(() => rows.map(r => Math.max(0, minutesBetween(r.start, r.end) - minutesBetween(r.breakStart, r.breakEnd))), [rows]);
+
+        const totals = useMemo(() => {
+          const monFri = [...Array(14).keys()].filter(i => !["Sat","Sun"].includes(dayOrder[i%7])).reduce((a,i)=>a+minsPerRow[i],0);
+          const weekend = [...Array(14).keys()].filter(i =>  ["Sat","Sun"].includes(dayOrder[i%7])).reduce((a,i)=>a+minsPerRow[i],0);
+          return { monFri, weekend, all: monFri+weekend };
+        }, [minsPerRow]);
+
+        function exportCSV() {
+          const header = ["Name","Site Worked","Week Ending","Day","Date","Start","Meal Break Start","Meal Break Finish","End","Total Hours","Comments"];
+          const rowsData = rows.map((r,i)=>[name,site,weekEnding,r.day,r.date,r.start,r.breakStart,r.breakEnd,r.end,(minsPerRow[i]/60).toFixed(2),(r.comments||"").replace(/\n/g," ")]);
+          const arr = [header, ...rowsData];
+          const csv = arr.map(row => row.map(cell => '"' + String(cell ?? '').replace(/"/g,'""') + '"').join(',')).join('\n');
+          const blob = new Blob([csv], {type: "text/csv;charset=utf-8;"});
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "Timesheet_" + (name || "Employee") + "_" + (weekEnding || "WeekEnding") + ".csv";
+          a.click();
+          URL.revokeObjectURL(url);
+        }
+        function saveLocal() {
+          const payload = { name, site, weekEnding, rows, leaveHours, employeeSignature, supervisorName, ack };
+          localStorage.setItem("timesheet_payload", JSON.stringify(payload));
+          alert("Saved on this device.");
+        }
+        function loadLocal() {
+          const raw = localStorage.getItem("timesheet_payload"); if(!raw) return;
+          try { const d = JSON.parse(raw);
+            setName(d.name||""); setSite(d.site||""); setWeekEnding(d.weekEnding||""); setRows(Array.isArray(d.rows)&&d.rows.length===14?d.rows:rows);
+            setLeaveHours(d.leaveHours||""); setEmployeeSignature(d.employeeSignature||""); setSupervisorName(d.supervisorName||""); setAck(Boolean(d.ack));
+            alert("Loaded.");
+          } catch(e){}
+        }
+        const canSubmit = ack && name && site && weekEnding && employeeSignature;
+
+        return (
+          <div className="min-h-screen bg-gray-50 text-gray-900">
+            <header className="sticky top-0 z-10 bg-[#fffaf0] border-b">
+              <div className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-3">
+                <img src="logo.png" alt="A Delish Affair logo" className="h-10 w-auto rounded-xl border brand-border p-1 bg-white" />
+                <div className="font-semibold text-lg">Employee Time Sheet</div>
+                <span className="text-sm text-gray-500">Fortnightly • A Delish Affair (Matilda Nepean)</span>
+                <div className="ml-auto flex gap-2">
+                  <button onClick={saveLocal} className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-sm">Save</button>
+                  <button onClick={loadLocal} className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-sm">Load</button>
+                  <button onClick={() => window.print()} className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-sm">Print / PDF</button>
+                  <button onClick={exportCSV} className="px-3 py-2 rounded-xl brand-btn text-sm">Export CSV</button>
+                </div>
+              </div>
+            </header>
+
+            <main className="max-w-6xl mx-auto p-4">
+              <section className="grid md:grid-cols-3 gap-4 mb-4">
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm font-medium">Name</span>
+                  <input className="border rounded-xl px-3 py-2 focus:outline-none focus:ring-2 brand-ring" value={name} onChange={e => setName(e.target.value)} placeholder="Full name" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm font-medium">Site Worked</span>
+                  <input className="border rounded-xl px-3 py-2 focus:outline-none focus:ring-2 brand-ring" value={site} onChange={e => setSite(e.target.value)} placeholder="e.g., Matilda Nepean Private Hospital" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm font-medium">Week Ending</span>
+                  <input type="date" className="border rounded-xl px-3 py-2 focus:outline-none focus:ring-2 brand-ring" value={weekEnding} onChange={e => setWeekEnding(e.target.value)} />
+                </label>
+              </section>
+
+              <div className="overflow-x-auto rounded-2xl shadow-sm border brand-border bg-white">
+                <table className="min-w-full text-sm">
+                  <thead className="bg-gray-50">
+                    <tr className="text-left">
+                      <th className="p-3">Day</th>
+                      <th className="p-3">Date</th>
+                      <th className="p-3">Shift Started</th>
+                      <th className="p-3">Meal Break Started</th>
+                      <th className="p-3">Meal Break Finished</th>
+                      <th className="p-3">Shift Completed</th>
+                      <th className="p-3">Total Hours</th>
+                      <th className="p-3">Comments</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, i) => (
+                      <tr key={i} className={classNames("border-t brand-border", i % 2 === 1 && "bg-gray-50/40")}>
+                        <td className="p-2 font-medium w-16">{r.day}</td>
+                        <td className="p-2 w-36">
+                          <input type="date" className="border rounded-lg px-2 py-1 w-full focus:outline-none focus:ring-2 brand-ring" value={r.date} onChange={e => setCell(i, "date", e.target.value)} />
+                        </td>
+                        <td className="p-2 w-32"><input type="time" className="border rounded-lg px-2 py-1 w-full focus:outline-none focus:ring-2 brand-ring" value={r.start} onChange={e => setCell(i, "start", e.target.value)} /></td>
+                        <td className="p-2 w-32"><input type="time" className="border rounded-lg px-2 py-1 w-full focus:outline-none focus:ring-2 brand-ring" value={r.breakStart} onChange={e => setCell(i, "breakStart", e.target.value)} /></td>
+                        <td className="p-2 w-32"><input type="time" className="border rounded-lg px-2 py-1 w-full focus:outline-none focus:ring-2 brand-ring" value={r.breakEnd} onChange={e => setCell(i, "breakEnd", e.target.value)} /></td>
+                        <td className="p-2 w-32"><input type="time" className="border rounded-lg px-2 py-1 w-full focus:outline-none focus:ring-2 brand-ring" value={r.end} onChange={e => setCell(i, "end", e.target.value)} /></td>
+                        <td className="p-2 w-24 tabular-nums">{(minsPerRow[i] / 60).toFixed(2)}</td>
+                        <td className="p-2 min-w-[220px]">
+                          <input className="border rounded-lg px-2 py-1 w-full focus:outline-none focus:ring-2 brand-ring" value={r.comments} onChange={e => setCell(i, "comments", e.target.value)} placeholder="Optional" />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t brand-border bg-gray-50">
+                      <td className="p-3 font-semibold" colSpan="6">Total hours worked Monday to Friday</td>
+                      <td className="p-3 font-semibold tabular-nums">{(totals.monFri / 60).toFixed(2)}</td>
+                      <td></td>
+                    </tr>
+                    <tr className="border-t brand-border bg-gray-50">
+                      <td className="p-3 font-semibold" colSpan="6">Total hours worked Saturday and Sunday</td>
+                      <td className="p-3 font-semibold tabular-nums">{(totals.weekend / 60).toFixed(2)}</td>
+                      <td></td>
+                    </tr>
+                    <tr className="border-t brand-border bg-gray-50">
+                      <td className="p-3 font-semibold" colSpan="6">Total hours worked (All days)</td>
+                      <td className="p-3 font-semibold tabular-nums">{(totals.all / 60).toFixed(2)}</td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              <section className="grid md:grid-cols-3 gap-4 mt-4">
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm font-medium">Annual leave / Sick leave this pay week (hours)</span>
+                  <input type="number" step="0.25" min="0" className="border rounded-xl px-3 py-2 focus:outline-none focus:ring-2 brand-ring" value={leaveHours} onChange={e => setLeaveHours(e.target.value)} placeholder="e.g., 7.5" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm font-medium">Employee Signature (type your full name)</span>
+                  <input className="border rounded-xl px-3 py-2 focus:outline-none focus:ring-2 brand-ring" value={employeeSignature} onChange={e => setEmployeeSignature(e.target.value)} placeholder="Full name as declaration" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm font-medium">Approving Supervisor</span>
+                  <input className="border rounded-xl px-3 py-2 focus:outline-none focus:ring-2 brand-ring" value={supervisorName} onChange={e => setSupervisorName(e.target.value)} placeholder="Supervisor name" />
+                </label>
+              </section>
+
+              <div className="mt-3 flex items-center gap-2">
+                <input id="ack" type="checkbox" className="h-4 w-4" checked={ack} onChange={e => setAck(e.target.checked)} />
+                <label htmlFor="ack" className="text-sm text-gray-700">I confirm I have worked the hours above as specified.</label>
+              </div>
+
+              <div className="mt-6 flex flex-wrap gap-2">
+                <button disabled={!canSubmit} className={classNames("px-4 py-2 rounded-xl text-white", canSubmit ? "brand-btn" : "bg-gray-300 cursor-not-allowed")}
+                  onClick={() => alert("Form captured. Use Export CSV or Print/PDF to submit.")}>Submit</button>
+                <button onClick={() => {
+                  setName(""); setSite(""); setWeekEnding("");
+                  setLeaveHours(""); setEmployeeSignature(""); setSupervisorName(""); setAck(false);
+                  setRows([...Array(14)].map(() => ({ day: "", date: "", start: "", breakStart: "", breakEnd: "", end: "", comments: "" })));
+                }} className="px-4 py-2 rounded-xl bg-white border hover:bg-gray-50">Clear</button>
+              </div>
+
+              <p className="text-xs text-gray-500 mt-6">Brand colours set to: <span className="font-medium">#751201</span> (button) and <span className="font-medium">#cb6d16</span> (hover).</p>
+            </main>
+
+            <style>@media print {
+              header, button, input[type="checkbox"], .no-print { display: none !important; }
+              table { page-break-inside: auto; }
+              tr { page-break-inside: avoid; page-break-after: auto; }
+              .tabular-nums { font-variant-numeric: tabular-nums; }
+            }</style>
+          </div>
+        );
+      }
+
+      const root = ReactDOM.createRoot(document.getElementById("root"));
+      root.render(<App />);
+    </script>
+  </body>
+</html>

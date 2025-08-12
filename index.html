@@ -6,28 +6,35 @@
     <title>A Delish Affair — Fortnightly Timesheet</title>
     <meta name="description" content="Fortnightly employee timesheet form for A Delish Affair (Matilda Nepean). Auto-calculates hours and exports CSV."/>
     <link rel="icon" type="image/png" href="favicon.png">
+    <!-- React 18 UMD -->
     <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <!-- Babel Standalone -->
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Tailwind (CDN) -->
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
       :root{
-        --brand: #751201;
+        --brand: #751201;      /* deep brown */
         --brand-600: #751201;  /* button colour */
-        --brand-700: #cb6d16; /* hover colour */
-        --brand-50:  #fff7ed;
+        --brand-700: #cb6d16;  /* hover colour */
+        --brand-50:  #fff7ed;  /* soft tint */
       }
       .brand-btn{ background-color: var(--brand-600); color: #fff; }
       .brand-btn:hover{ background-color: var(--brand-700); }
       .brand-ring{ outline-color: var(--brand-600); }
       .brand-chip{ background: var(--brand-50); color: #0f172a; }
       .brand-border{ border-color: var(--brand-600); }
+      #error-box{ display:none; background:#fff3cd; color:#664d03; border:1px solid #ffe69c; padding:12px; margin:12px; border-radius:10px; }
+      noscript{ display:block; margin:12px; padding:12px; background:#fee2e2; color:#7f1d1d; border:1px solid #fecaca; border-radius:10px; }
     </style>
   </head>
   <body class="bg-gray-50">
+    <noscript>This page needs JavaScript turned on. Please enable JavaScript in your browser.</noscript>
+    <div id="error-box"></div>
     <div id="root"></div>
 
-    <script type="text/babel">
+    <script type="text/babel" data-presets="react,env">
       const { useEffect, useMemo, useState } = React;
       const dayOrder = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 
@@ -217,7 +224,7 @@
                 }} className="px-4 py-2 rounded-xl bg-white border hover:bg-gray-50">Clear</button>
               </div>
 
-              <p className="text-xs text-gray-500 mt-6">Brand colours set to: <span className="font-medium">#751201</span> (button) and <span className="font-medium">#cb6d16</span> (hover).</p>
+              <p className="text-xs text-gray-500 mt-6">If the page ever looks blank on GitHub Pages, refresh. This build uses explicit Babel presets to avoid that.</p>
             </main>
 
             <style>@media print {
@@ -230,8 +237,15 @@
         );
       }
 
-      const root = ReactDOM.createRoot(document.getElementById("root"));
-      root.render(<App />);
+      try {
+        const root = ReactDOM.createRoot(document.getElementById("root"));
+        root.render(<App />);
+      } catch (e) {
+        const box = document.getElementById("error-box");
+        box.style.display = "block";
+        box.textContent = "Error loading the page: " + (e && e.message ? e.message : e);
+        console.error(e);
+      }
     </script>
   </body>
 </html>
